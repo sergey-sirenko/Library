@@ -3321,7 +3321,8 @@ procedure TLibraryDB.SearchBooks(const ATitleQuery: string;
   const AInventoryQuery: string; AOut: TList; AIncludeDeleted: Boolean);
 var
   TitleQ, ISBNQ, InvQ: string;
-  IDs, CopyIDs, TextBooks, InventoryBooks: TList;
+  IDs, CopyIDs: TIdList;
+  TextBooks, InventoryBooks: TList;
   I: Integer;
   B: TBook;
   C: TCopy;
@@ -3342,8 +3343,8 @@ begin
     Exit;
   end;
 
-  IDs := TList.Create;
-  CopyIDs := TList.Create;
+  IDs := TIdList.Create;
+  CopyIDs := TIdList.Create;
   TextBooks := TList.Create;
   InventoryBooks := TList.Create;
   try
@@ -3353,7 +3354,7 @@ begin
       FBooksIdx.FindContains(TitleQ, IDs);
       for I := 0 to IDs.Count - 1 do
       begin
-        B := FindBook(TId(IDs[I]));
+        B := FindBook(IDs[I]);
         if B = nil then Continue;
         if B.Deleted and (not AIncludeDeleted) then Continue;
         if TextBooks.IndexOf(B) < 0 then TextBooks.Add(B);
@@ -3382,7 +3383,7 @@ begin
       FCopiesIdx.FindExactIDs(InvQ, CopyIDs);
       for I := 0 to CopyIDs.Count - 1 do
       begin
-        C := FindCopy(TId(CopyIDs[I]));
+        C := FindCopy(CopyIDs[I]);
         if (C = nil) or C.Deleted then Continue;
         if UnicodeLowerCase(UnicodeString(Trim(C.InventoryNo))) <>
           UnicodeLowerCase(UnicodeString(InvQ)) then Continue;
@@ -3422,7 +3423,7 @@ end;
 
 procedure TLibraryDB.SearchReaders(const AQuery: string; AOut: TList; AIncludeDeleted: Boolean);
 var
-  IDs: TList;
+  IDs: TIdList;
   I: Integer;
   ID: TId;
   R: TReader;
@@ -3437,14 +3438,14 @@ begin
     end;
     Exit;
   end;
-  IDs := TList.Create;
+  IDs := TIdList.Create;
   try
     FReadersIdx.FindContains(AQuery, IDs);
     if TryStrToInt64(Trim(AQuery), ID) then
-      IDs.Add(Pointer(ID));
+      IDs.Add(ID);
     for I := 0 to IDs.Count - 1 do
     begin
-      R := FindReader(TId(IDs[I]));
+      R := FindReader(IDs[I]);
       if R = nil then Continue;
       if R.Deleted and (not AIncludeDeleted) then Continue;
       if AOut.IndexOf(R) < 0 then AOut.Add(R);

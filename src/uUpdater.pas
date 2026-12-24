@@ -250,7 +250,7 @@ begin
     ARelease.Version := Format('%d.%d.%d', [Major, Minor, Patch]);
     ARelease.ReleaseURL := Obj.Get('html_url', '');
     ARelease.Notes := Obj.Get('body', '');
-    ExpectedName := 'Library-v' + ARelease.Version + '-win64.zip';
+    ExpectedName := 'Library-v' + ARelease.Version + '-win32.zip';
     Item := Obj.Find('assets');
     if not (Item is TJSONArray) then
     begin

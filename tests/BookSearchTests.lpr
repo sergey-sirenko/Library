@@ -3,7 +3,7 @@ program BookSearchTests;
 {$mode objfpc}{$H+}
 
 uses
-  Classes, SysUtils, fpjson, jsonparser, LazUTF8, uDatabase, uEntities, uReports, uTypes, uBookSearch;
+  Classes, SysUtils, fpjson, jsonparser, LazUTF8, uIndex, uDatabase, uEntities, uReports, uTypes, uBookSearch;
 
 var
   Failures: Integer = 0;
@@ -18,6 +18,30 @@ begin
   begin
     WriteLn('[FAIL] ', AMessage);
     Inc(Failures);
+  end;
+end;
+
+procedure TestIndexIDs;
+const
+  LargeID = Int64(4294967297);
+var
+  Index: TSearchIndex;
+  IDs: TIdList;
+begin
+  Index := TSearchIndex.Create('', nil, nil);
+  IDs := TIdList.Create;
+  try
+    Index.Add('key', 1);
+    Index.Add('key', LargeID);
+    Index.FindContains('key', IDs);
+    Check((IDs.Count = 2) and (IDs.IndexOf(LargeID) >= 0) and
+      (IDs.IndexOf(1) >= 0), 'поиск различает ID с одинаковыми младшими 32 битами');
+    IDs.Clear;
+    Check((Index.FindExactIDs('key', IDs) = 2) and (IDs.IndexOf(LargeID) >= 0),
+      'точный поиск сохраняет 64-разрядный ID');
+  finally
+    IDs.Free;
+    Index.Free;
   end;
 end;
 
@@ -465,6 +489,7 @@ begin
   // Такое же преобразование строк, как в основном приложении Lazarus.
   SetMultiByteConversionCodePage(CP_UTF8);
   try
+    TestIndexIDs;
     TestCatalog;
     TestResponsesAndRequests;
     TestLargeCatalog;

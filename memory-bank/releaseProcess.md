@@ -14,9 +14,15 @@
 
 ## Сборка и проверка пакета
 
+Основной архив Win32 подходит для обеих разрядностей. Для старых клиентов
+публикуйте его идентичную копию с суффиксом `-win64.zip`. Сверяйте SHA-256
+обоих архивов. Отдельная сборка `-Native64` остаётся в `dist/native-x64/`
+и не входит в релиз.
+
 1. Запустите `scripts/Build-Release.ps1` без `-AllowDirty`.
 2. Убедитесь в `0 errors` и успехе тестов версий, JSON, SHA-256, установки и отката.
-3. Проверьте архив `Library-v<версия>-win64.zip` и одноимённый файл `.sha256`.
+3. Проверьте оба архива `Library-v<версия>-win32.zip` и
+   `Library-v<версия>-win64.zip`, а также файл `.sha256` для каждого.
 4. В корне ZIP должны находиться только:
    - `Library.exe`;
    - `LibraryUpdater.exe`;
@@ -27,12 +33,13 @@
 
 1. Создайте тег `v<версия>` на проверенном коммите.
 2. Отправьте согласованные коммиты ветки `main` и тег.
-3. Сразу создайте стабильный GitHub Release для этого тега и приложите ZIP и
+3. Сразу создайте стабильный GitHub Release для этого тега и приложите оба ZIP и их
    `.sha256`.
 4. Не используйте draft или prerelease: приложение читает только
    `https://api.github.com/repos/sergey-sirenko/Library/releases/latest`.
 5. Программно публикуйте релиз через авторизованный GitHub CLI:
-   `gh release create v<версия> dist/Library-v<версия>-win64.zip
+   `gh release create v<версия> dist/Library-v<версия>-win32.zip
+   dist/Library-v<версия>-win32.zip.sha256 dist/Library-v<версия>-win64.zip
    dist/Library-v<версия>-win64.zip.sha256 --repo sergey-sirenko/Library
    --title "Версия <версия>" --notes-file <файл с описанием> --latest`.
    Команда не должна содержать `--draft` или `--prerelease`.
@@ -40,7 +47,7 @@
    --json tagName,isDraft,isPrerelease,isLatest,assets` и публичный API:
    - точное имя и версию тега;
    - `draft=false` и `prerelease=false`;
-   - имя и размер ZIP;
+   - имя и размер каждого ZIP;
    - digest вида `sha256:<хеш>`.
 
 ## Частичный сбой

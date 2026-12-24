@@ -1,6 +1,7 @@
 program UpdaterTests;
 
 {$mode objfpc}{$H+}
+{$R ../resources/asInvoker.rc}
 
 uses
   Classes, SysUtils, FileUtil, uUpdater;
@@ -46,6 +47,9 @@ end;
 procedure TestReleaseJSON;
 const
   Digest = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  Platform = 'win32';
+  OtherPlatform = 'win64';
+  AssetName = 'Library-v1.2.3-' + Platform + '.zip';
 var
   JSON, Err: string;
   ReleaseInfo: TUpdateRelease;
@@ -53,12 +57,19 @@ begin
   JSON := '{"tag_name":"v1.2.3","draft":false,"prerelease":false,' +
     '"html_url":"https://github.com/sergey-sirenko/Library/releases/tag/v1.2.3",' +
     '"body":"Описание","assets":[{' +
-    '"name":"Library-v1.2.3-win64.zip","size":12345,' +
+    '"name":"' + AssetName + '","size":12345,' +
     '"digest":"sha256:' + Digest + '",' +
     '"browser_download_url":"https://github.com/download.zip"}]}' ;
   Check(ParseReleaseJSON(JSON, ReleaseInfo, Err), 'корректный JSON релиза');
   Check(ReleaseInfo.Version = '1.2.3', 'версия извлечена из JSON');
   Check(ReleaseInfo.SHA256 = Digest, 'SHA-256 извлечён из JSON');
+
+  Check(not ParseReleaseJSON(StringReplace(JSON, Platform, OtherPlatform, []),
+    ReleaseInfo, Err), 'чужая разрядность отклоняется');
+  JSON := StringReplace(JSON, '"assets":[', '"assets":[{"name":"Library-v1.2.3-' +
+    OtherPlatform + '.zip"},', []);
+  Check(ParseReleaseJSON(JSON, ReleaseInfo, Err) and (ReleaseInfo.AssetName = AssetName),
+    'из двух архивов выбран ' + Platform);
 
   JSON := StringReplace(JSON, 'sha256:' + Digest, '', []);
   Check(not ParseReleaseJSON(JSON, ReleaseInfo, Err),

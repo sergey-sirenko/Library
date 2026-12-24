@@ -1,6 +1,7 @@
 program UpdaterProbe;
 
 {$mode objfpc}{$H+}
+{$R ../resources/asInvoker.rc}
 
 uses
   Classes, SysUtils;

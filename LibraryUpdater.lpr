@@ -1,6 +1,7 @@
 program LibraryUpdater;
 
 {$mode objfpc}{$H+}
+{$R resources/asInvoker.rc}
 {$apptype GUI}
 
 uses
@@ -176,6 +177,28 @@ begin
   MoveFileExW(PWideChar(DirectoryW), nil, MOVEFILE_DELAY_UNTIL_REBOOT);
 end;
 
+procedure InstallUpdater(const ATargetFile, ALogFile: string);
+var
+  Destination, TempFile: string;
+  SourceW, TempW: WideString;
+  Code: DWORD;
+begin
+  Destination := ExtractFilePath(ATargetFile) + 'LibraryUpdater.exe';
+  if SameFileName(CommandArgs[0], Destination) then Exit;
+  TempFile := Destination + '.' + IntToStr(GetCurrentProcessId) + '.tmp';
+  SourceW := Wide(CommandArgs[0]);
+  TempW := Wide(TempFile);
+  if not CopyFileW(PWideChar(SourceW), PWideChar(TempW), True) then
+    Code := GetLastError
+  else
+  begin
+    if MoveReplace(TempFile, Destination, Code) then Exit;
+    DeleteWide(TempFile);
+  end;
+  WriteLog(ALogFile, 'Не удалось заменить LibraryUpdater.exe, код ' +
+    IntToStr(Code) + '.');
+end;
+
 procedure ScheduleCleanup(const ADirectory: string);
 var
   SelfW: WideString;
@@ -259,6 +282,7 @@ begin
     ShowFailure(ErrorText);
     Halt(6);
   end;
+  InstallUpdater(TargetFile, LogFile);
   WriteLog(LogFile, 'Обновление установлено, программа перезапущена.');
   ScheduleCleanup(CleanupDir);
 end.

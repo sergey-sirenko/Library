@@ -5,9 +5,11 @@ unit uIndex;
 interface
 
 uses
-  Classes, SysUtils, Contnrs, uTypes, uBinaryIO, uSafeIO, uTechLog;
+  Classes, SysUtils, Contnrs, fgl, uTypes, uBinaryIO, uSafeIO, uTechLog;
 
 type
+  TIdList = specialize TFPGList<TId>;
+
   TIndexEntry = class
   public
     Key: string;
@@ -32,8 +34,8 @@ type
     procedure Rebuild;
     procedure Save;
     function Load: Boolean;
-    procedure FindContains(const AQuery: string; AOut: TList; ALimit: Integer = 0);
-    function FindExactIDs(const AKey: string; AOut: TList): Integer;
+    procedure FindContains(const AQuery: string; AOut: TIdList; ALimit: Integer = 0);
+    function FindExactIDs(const AKey: string; AOut: TIdList): Integer;
     property Entries: TObjectList read FEntries;
   end;
 
@@ -200,25 +202,25 @@ begin
   end;
 end;
 
-procedure TSearchIndex.FindContains(const AQuery: string; AOut: TList; ALimit: Integer);
+procedure TSearchIndex.FindContains(const AQuery: string; AOut: TIdList; ALimit: Integer);
 var
   Q: string;
   I: Integer;
   E: TIndexEntry;
-  Seen: TList;
+  Seen: TIdList;
 begin
   Q := NormalizeKey(AQuery);
-  Seen := TList.Create;
+  Seen := TIdList.Create;
   try
     for I := 0 to FEntries.Count - 1 do
     begin
       E := TIndexEntry(FEntries[I]);
       if (Q = '') or (Pos(Q, E.Key) > 0) then
       begin
-        if Seen.IndexOf(Pointer(E.ID)) < 0 then
+        if Seen.IndexOf(E.ID) < 0 then
         begin
-          Seen.Add(Pointer(E.ID));
-          AOut.Add(Pointer(E.ID));
+          Seen.Add(E.ID);
+          AOut.Add(E.ID);
           if (ALimit > 0) and (AOut.Count >= ALimit) then
             Break;
         end;
@@ -229,7 +231,7 @@ begin
   end;
 end;
 
-function TSearchIndex.FindExactIDs(const AKey: string; AOut: TList): Integer;
+function TSearchIndex.FindExactIDs(const AKey: string; AOut: TIdList): Integer;
 var
   NK: string;
   Pos, I: Integer;
@@ -244,7 +246,7 @@ begin
     E := TIndexEntry(FEntries[I]);
     if CompareKey(E.Key, NK) <> 0 then
       Break;
-    AOut.Add(Pointer(E.ID));
+    AOut.Add(E.ID);
     Inc(Result);
     Inc(I);
   end;

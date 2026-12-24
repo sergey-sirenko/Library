@@ -1,7 +1,9 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
   [string]$Version = '',
   [string]$LazBuild = 'C:\Users\Sergey\AppData\Local\lazarus\lazbuild.exe',
+  [string]$Compiler32 = "$PSScriptRoot\..\lib\toolchain32\app\bin\i386-win32\fpc.exe",
+  [switch]$Native64,
   [switch]$AllowDirty
 )
 
@@ -42,21 +44,10 @@ if (-not $AllowDirty) {
 }
 
 function Invoke-LazarusBuild([string]$ProjectFile) {
-  & $LazBuild $ProjectFile
+  & $LazBuild @buildOptions $ProjectFile
   if ($LASTEXITCODE -ne 0) {
     throw "Ошибка сборки проекта: $ProjectFile"
   }
-}
-
-Invoke-LazarusBuild (Join-Path $repoRoot 'Library.lpi')
-Invoke-LazarusBuild (Join-Path $repoRoot 'LibraryUpdater.lpi')
-Invoke-LazarusBuild (Join-Path $repoRoot 'tests\UpdaterTests.lpi')
-Invoke-LazarusBuild (Join-Path $repoRoot 'tests\UpdaterProbe.lpi')
-
-$testExe = Join-Path $repoRoot 'lib\tests\UpdaterTests.exe'
-& $testExe
-if ($LASTEXITCODE -ne 0) {
-  throw 'Тесты обновления завершились с ошибкой.'
 }
 
 function Test-UpdaterExecutable([string]$TargetBase = [System.IO.Path]::GetTempPath()) {
@@ -70,11 +61,13 @@ function Test-UpdaterExecutable([string]$TargetBase = [System.IO.Path]::GetTempP
     $source = Join-Path $testRoot 'NewLibrary.exe'
     $log = Join-Path $testRoot 'updater.log'
     $marker = "$target.started"
+    $helper = Join-Path $targetRoot 'LibraryUpdater.exe'
+    [IO.File]::WriteAllText($helper, 'old-helper')
     [System.IO.File]::WriteAllText($target, 'old-version')
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'lib\tests\UpdaterProbe.exe') -Destination $source
+    Copy-Item -LiteralPath (Join-Path $buildRoot 'lib\tests\UpdaterProbe.exe') -Destination $source
     $arguments = "--wait-pid 0 --source `"$source`" --target `"$target`" " +
       "--restart `"$target`" --log `"$log`" --silent"
-    $process = Start-Process -FilePath (Join-Path $repoRoot 'Prog\LibraryUpdater.exe') `
+    $process = Start-Process -FilePath (Join-Path $buildRoot 'Prog\LibraryUpdater.exe') `
       -ArgumentList $arguments `
       -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0) {
@@ -93,16 +86,19 @@ function Test-UpdaterExecutable([string]$TargetBase = [System.IO.Path]::GetTempP
       throw 'Updater не сохранил предыдущую версию.'
     }
     if ((Get-FileHash -LiteralPath $target).Hash -ne
-        (Get-FileHash -LiteralPath (Join-Path $repoRoot 'lib\tests\UpdaterProbe.exe')).Hash) {
+        (Get-FileHash -LiteralPath (Join-Path $buildRoot 'lib\tests\UpdaterProbe.exe')).Hash) {
       throw 'Установленный EXE отличается от подготовленного.'
     }
 
+    if ((Get-FileHash $helper).Hash -ne (Get-FileHash "$buildRoot\Prog\LibraryUpdater.exe").Hash) {
+      throw 'Установщик в папке приложения не обновлён.'
+    }
     Remove-Item -LiteralPath $target,$marker,"$target.old" -Force
     [System.IO.File]::WriteAllText($target, 'rollback-version')
     if (Test-Path -LiteralPath $source) {
       Remove-Item -LiteralPath $source -Force
     }
-    $process = Start-Process -FilePath (Join-Path $repoRoot 'Prog\LibraryUpdater.exe') `
+    $process = Start-Process -FilePath (Join-Path $buildRoot 'Prog\LibraryUpdater.exe') `
       -ArgumentList $arguments `
       -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 5) {
@@ -115,10 +111,10 @@ function Test-UpdaterExecutable([string]$TargetBase = [System.IO.Path]::GetTempP
       throw 'Updater не восстановил предыдущую версию после ошибки.'
     }
 
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'lib\tests\UpdaterProbe.exe') -Destination $source
+    Copy-Item -LiteralPath (Join-Path $buildRoot 'lib\tests\UpdaterProbe.exe') -Destination $source
     $missingRestart = Join-Path $targetRoot 'Missing.exe'
     $restartArguments = $arguments.Replace("--restart `"$target`"", "--restart `"$missingRestart`"")
-    $process = Start-Process -FilePath (Join-Path $repoRoot 'Prog\LibraryUpdater.exe') `
+    $process = Start-Process -FilePath (Join-Path $buildRoot 'Prog\LibraryUpdater.exe') `
       -ArgumentList $restartArguments `
       -WindowStyle Hidden -Wait -PassThru
     if (($process.ExitCode -ne 6) -or
@@ -144,82 +140,137 @@ function Test-UpdaterExecutable([string]$TargetBase = [System.IO.Path]::GetTempP
   }
 }
 
-Test-UpdaterExecutable
-$tempVolume = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetTempPath())
-$repoVolume = [System.IO.Path]::GetPathRoot($repoRoot)
-if ($tempVolume -ne $repoVolume) {
-  Test-UpdaterExecutable (Join-Path $repoRoot 'lib\tests')
+function Assert-Machine([string]$FileName, [int]$Machine) {
+  $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($FileName))
+  try {
+    $reader.BaseStream.Position = 60
+    $reader.BaseStream.Position = $reader.ReadInt32()
+    if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $Machine) {
+      throw "Неверная архитектура файла $FileName"
+    }
+  }
+  finally {
+    $reader.Dispose()
+  }
+}
+
+$distDir = Join-Path $repoRoot 'dist'
+if ($AllowDirty) {
+  $distDir = Join-Path $distDir ('local-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+}
+if ($Native64) {
+  $distDir = Join-Path $distDir 'native-x64'
 }
 else {
-  Write-Warning 'Проверка переноса между дисками пропущена: TEMP и репозиторий на одном диске.'
+  $Compiler32 = (Resolve-Path -LiteralPath $Compiler32).Path
 }
-
-$appExe = Join-Path $repoRoot 'Prog\Library.exe'
-$updaterExe = Join-Path $repoRoot 'Prog\LibraryUpdater.exe'
-$instruction = Join-Path $repoRoot 'docs\Инструкция_установки_новой_версии.md'
-foreach ($requiredFile in @($appExe, $updaterExe, $instruction)) {
-  if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) {
-    throw "Не найден файл релиза: $requiredFile"
+$work = Join-Path $repoRoot ('lib\build-' + [guid]::NewGuid().ToString('N'))
+$platform = if ($Native64) { 'win64' } else { 'win32' }
+function New-LibraryPackage {
+  $buildRoot = Join-Path $work $platform
+  if ($platform -eq 'win32') {
+    $buildOptions = @('--cpu=i386','--os=win32',"--compiler=$Compiler32")
+    $machine = 0x014c
   }
-}
-
-$distDir = [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'dist'))
-$expectedPrefix = $repoRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) +
-  [System.IO.Path]::DirectorySeparatorChar
-if (-not $distDir.StartsWith($expectedPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-  throw "Недопустимый путь dist: $distDir"
-}
-if (Test-Path -LiteralPath $distDir) {
-  Remove-Item -LiteralPath $distDir -Recurse -Force
-}
-$stageDir = Join-Path $distDir 'stage'
-New-Item -ItemType Directory -Path $stageDir | Out-Null
-
-Copy-Item -LiteralPath $appExe -Destination (Join-Path $stageDir 'Library.exe')
-Copy-Item -LiteralPath $updaterExe -Destination (Join-Path $stageDir 'LibraryUpdater.exe')
-Copy-Item -LiteralPath $instruction -Destination (Join-Path $stageDir 'INSTALL.md')
-
-$assetName = "Library-v$Version-win64.zip"
-$archiveFile = Join-Path $distDir $assetName
-Push-Location $stageDir
-try {
-  Compress-Archive -LiteralPath @(
-    'Library.exe',
-    'LibraryUpdater.exe',
-    'INSTALL.md'
-  ) -DestinationPath $archiveFile -CompressionLevel Optimal
-}
-finally {
-  Pop-Location
-}
-
-$entries = [System.IO.Compression.ZipFile]::OpenRead($archiveFile)
-try {
-  $entryNames = @($entries.Entries | ForEach-Object FullName | Sort-Object)
-  $expectedNames = @(
-    'Library.exe',
-    'LibraryUpdater.exe',
-    'INSTALL.md'
-  ) | Sort-Object
-  if (($entryNames.Count -ne 3) -or
-      (Compare-Object -ReferenceObject $expectedNames -DifferenceObject $entryNames)) {
-    throw 'Созданный ZIP содержит неожиданный набор файлов.'
+  else {
+    $buildOptions = @('--cpu=x86_64','--os=win64')
+    $machine = 0x8664
   }
-}
-finally {
-  $entries.Dispose()
+  # Изолируем выходные каталоги Lazarus и не заменяем рабочие EXE.
+  New-Item -ItemType Directory -Path "$buildRoot\Prog","$buildRoot\tests" -Force | Out-Null
+  foreach ($item in @('src','resources','Library.ico','Library.rc','Library.lpi','LibraApp.lpr','LibraryUpdater.lpi','LibraryUpdater.lpr')) {
+    Copy-Item -LiteralPath (Join-Path $repoRoot $item) -Destination $buildRoot -Recurse
+  }
+  Copy-Item -Path "$repoRoot\tests\Updater*.lp?" -Destination "$buildRoot\tests"
+  New-Item -ItemType Directory -Path $distDir -Force | Out-Null
+  Invoke-LazarusBuild (Join-Path $buildRoot 'Library.lpi')
+  Invoke-LazarusBuild (Join-Path $buildRoot 'LibraryUpdater.lpi')
+  Invoke-LazarusBuild (Join-Path $buildRoot 'tests\UpdaterTests.lpi')
+  Invoke-LazarusBuild (Join-Path $buildRoot 'tests\UpdaterProbe.lpi')
+
+  $testExe = Join-Path $buildRoot 'lib\tests\UpdaterTests.exe'
+  foreach ($exe in @('Prog\Library.exe','Prog\LibraryUpdater.exe','lib\tests\UpdaterProbe.exe','lib\tests\UpdaterTests.exe')) {
+    Assert-Machine (Join-Path $buildRoot $exe) $machine
+  }
+  & $testExe
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Тесты обновления завершились с ошибкой.'
+  }
+
+
+  Test-UpdaterExecutable
+  $tempVolume = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetTempPath())
+  $repoVolume = [System.IO.Path]::GetPathRoot($buildRoot)
+  if ($tempVolume -ne $repoVolume) {
+    Test-UpdaterExecutable (Join-Path $buildRoot 'lib\tests')
+  }
+  else {
+    Write-Warning 'Проверка переноса между дисками пропущена: TEMP и репозиторий на одном диске.'
+  }
+
+  $appExe = Join-Path $buildRoot 'Prog\Library.exe'
+  $updaterExe = Join-Path $buildRoot 'Prog\LibraryUpdater.exe'
+  $instruction = Join-Path $repoRoot 'docs\Инструкция_установки_новой_версии.md'
+  foreach ($requiredFile in @($appExe, $updaterExe, $instruction)) {
+    if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) {
+      throw "Не найден файл релиза: $requiredFile"
+    }
+  }
+
+  $stageDir = Join-Path $buildRoot 'Prog'
+  Copy-Item -LiteralPath $instruction -Destination (Join-Path $stageDir 'INSTALL.md')
+
+  $assetName = "Library-v$Version-$platform.zip"
+  $archiveFile = Join-Path $distDir $assetName
+  Push-Location $stageDir
+  try {
+    Compress-Archive -LiteralPath @(
+      'Library.exe',
+      'LibraryUpdater.exe',
+      'INSTALL.md'
+    ) -DestinationPath $archiveFile -CompressionLevel Optimal
+  }
+  finally {
+    Pop-Location
+  }
+
+  $entries = [System.IO.Compression.ZipFile]::OpenRead($archiveFile)
+  try {
+    $entryNames = @($entries.Entries | ForEach-Object FullName | Sort-Object)
+    $expectedNames = @(
+      'Library.exe',
+      'LibraryUpdater.exe',
+      'INSTALL.md'
+    ) | Sort-Object
+    if (($entryNames.Count -ne 3) -or
+        (Compare-Object -ReferenceObject $expectedNames -DifferenceObject $entryNames)) {
+      throw 'Созданный ZIP содержит неожиданный набор файлов.'
+    }
+  }
+  finally {
+    $entries.Dispose()
+  }
+
+  $hash = (Get-FileHash -LiteralPath $archiveFile -Algorithm SHA256).Hash.ToLowerInvariant()
+  $hashFile = "$archiveFile.sha256"
+  Set-Content -LiteralPath $hashFile -Value "$hash  $assetName" -Encoding ascii
+
+  & $testExe $archiveFile
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Проверка содержимого release-архива завершилась с ошибкой.'
+  }
+
+  if (-not $Native64) {
+    # Клиенты до 1.11.0 ищут только это имя. Оба ZIP содержат один и тот же Win32.
+    $legacyName = "Library-v$Version-win64.zip"
+    $legacyFile = Join-Path $distDir $legacyName
+    [IO.File]::Copy($archiveFile, $legacyFile, $false)
+    if ((Get-FileHash $legacyFile).Hash -ne $hash) { throw 'Ошибка копирования ZIP.' }
+    Set-Content -LiteralPath "$legacyFile.sha256" -Value "$hash  $legacyName" -Encoding ascii
+  }
+  Write-Host "Готов архив: $archiveFile"
+  Write-Host "SHA-256: $hash"
+  Write-Host "Файл суммы: $hashFile"
 }
 
-$hash = (Get-FileHash -LiteralPath $archiveFile -Algorithm SHA256).Hash.ToLowerInvariant()
-$hashFile = "$archiveFile.sha256"
-Set-Content -LiteralPath $hashFile -Value "$hash  $assetName" -Encoding ascii
-Remove-Item -LiteralPath $stageDir -Recurse -Force
-
-& $testExe $archiveFile
-if ($LASTEXITCODE -ne 0) {
-  throw 'Проверка содержимого release-архива завершилась с ошибкой.'
-}
-
-Write-Host "Готов архив: $archiveFile"
-Write-Host "SHA-256: $hash"
-Write-Host "Файл суммы: $hashFile"
+New-LibraryPackage

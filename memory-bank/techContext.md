@@ -3,7 +3,10 @@
 ## Стек и окружение
 
 - Free Pascal 3.2.2, Lazarus 3.x/4.x, LCL, RTL, FCL и LazUtils.
-- Целевая платформа: `x86_64-win64`.
+- Основная платформа — `i386-win32`. Для отдельной сборки `x86_64-win64`
+  используйте `scripts/Build-Release.ps1 -Native64`.
+- Установите FPC 3.2.2 i386 с fpc.cfg, RTL и FCL. Путь по умолчанию —
+  `lib/toolchain32/app/bin/i386-win32/fpc.exe`, иной путь задаёт `-Compiler32`.
 - Сторонние runtime-DLL, ORM и СУБД не используются.
 - Единственный канонический путь Lazarus в текущем окружении:
   `C:\Users\Sergey\AppData\Local\lazarus\lazbuild.exe`.
@@ -23,7 +26,7 @@
 Основное приложение:
 
 ```powershell
-& 'C:\Users\Sergey\AppData\Local\lazarus\lazbuild.exe' 'C:\Users\Sergey\source\repos\Library\Library.lpi'
+& 'C:\Users\Sergey\AppData\Local\lazarus\lazbuild.exe' "--compiler=$PWD\lib\toolchain32\app\bin\i386-win32\fpc.exe" .\Library.lpi
 ```
 
 Полная release-проверка из чистого рабочего дерева:
